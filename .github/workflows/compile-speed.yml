@@ -67,7 +67,7 @@ jobs:
       - name: Haxeon ahead of time
         run: scripts/haxeon dev aot
 
-      # tsrs takes minutes to build and Blood, Zig, Nim and Porffor are downloads, so each is kept by the commit or version it is pinned to.
+      # tsrs takes minutes to build and Blood, Zig, Nim, Porffor and JS2 are pinned downloads/bundles, so each is kept by the commit or version it is pinned to.
       - name: Pinned commits
         id: pins
         run: benchmarks/compile-speed/install-toolchains.sh --pins >> "$GITHUB_OUTPUT"
@@ -92,8 +92,12 @@ jobs:
         with:
           path: .tools/porffor
           key: porffor-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.porffor }}
+      - uses: actions/cache@v5
+        with:
+          path: .tools/js2
+          key: js2-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.js2 }}
 
-      # Blood runs LLVM 18's llc and clang; Porffor compiles through C with clang (or cc) and links with lld when installed.
+      # Blood runs LLVM 18's llc and clang; Porffor compiles through C with clang (or cc) and links with lld when installed; JS2 builds native executables with clang.
       - name: Toolchains
         run: |
           sudo apt-get install -y -q clang lld llvm-18 clang-18

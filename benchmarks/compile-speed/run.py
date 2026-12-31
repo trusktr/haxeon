@@ -7,7 +7,7 @@ records peak memory, then runs the built program once and checks it prints the e
   ./benchmarks/compile-speed/run.py                                  # sizes 100,1000; every installed toolchain
   ./benchmarks/compile-speed/run.py --sizes 2000 --only haxeon,haxe-hl,go --runs 5
   ./benchmarks/compile-speed/run.py --mode incremental --sizes 1000  # warm rebuilds only: no-op, body and signature edits
-  ./benchmarks/compile-speed/install-toolchains.sh                   # C#, Dart, Kotlin, Swift, TypeScript, tsrs, Blood, Zig, Nim, Porffor into .tools/
+  ./benchmarks/compile-speed/install-toolchains.sh                   # C#, Dart, Kotlin, Swift, TypeScript, tsrs, Blood, Zig, Nim, Porffor, JS2 into .tools/
 
 A cold build (--mode cold, the default) removes outputs and compiler caches first, and each run happens in its own
 transient systemd scope (a cgroup), which is torn down afterwards, so a compile server or worker it started (the Haxeon compiler worker,
@@ -48,6 +48,7 @@ BLOOD = TOOLS / "blood" / "bin" / "blood"
 ZIG = TOOLS / "zig" / "zig"
 NIM = TOOLS / "nim" / "bin" / "nim"
 PORFFOR = TOOLS / "porffor" / "bin" / "porf"
+JS2 = TOOLS / "js2" / "bin" / "js2"
 
 
 class Skip(Exception):
@@ -555,6 +556,46 @@ class Porffor(Entry):
         return "porffor " + first_line([tool(PORFFOR, "porf"), "--version"])
 
 
+class Js2(Entry):
+    """`js2 --native -O0`: TypeScript compiled ahead of time through JS2's typed IR and linear-memory Wasm-to-LLVM
+    pipeline, compiled and linked with clang `-O0`. Edit mode passes `--cache-dir .js2-cache` so no-ops and unchanged
+    functions/LLVM objects are reused. Cold builds scale up to 1,000 units; edit sessions are capped at 100 units."""
+    name, source = "js2", "typescript"
+
+    def __init__(self, max_units=1000):
+        self.max_units = max_units
+
+    def setup(self, work):
+        tool(JS2, "js2")
+        if not shutil.which("node"):
+            raise Skip("node not installed, which JS2 runs on")
+        if not (shutil.which("clang") or shutil.which("cc") or shutil.which("clang-18")):
+            raise Skip("clang 15 or newer not installed, which JS2 native builds need")
+
+    def clean(self, work):
+        remove(work / "out", work / ".js2-cache")
+
+    def command(self, work):
+        (work / "out").mkdir(exist_ok=True)
+        return [tool(JS2, "js2"), "--native", "-O0", "-q", "--no-performance-report",
+                "--check-types", "src/main.ts", "-o", "out"]
+
+    def env(self, work):
+        # JS2's built-in heap check inspects only src/main.ts, not the 1,000 imported modules; give Node room for 1,000 units.
+        opts = os.environ.get("NODE_OPTIONS", "")
+        if "--max-old-space-size" not in opts:
+            opts = f"{opts} --max-old-space-size=12288".strip()
+        return base_env(NODE_OPTIONS=opts)
+
+    def run_command(self, work):
+        return ["out/main"]
+
+    def version(self):
+        commit = JS2.parent.parent / "COMMIT"
+        suffix = f" ({commit.read_text().strip()[:10]})" if commit.exists() else ""
+        return "js2 " + first_line([tool(JS2, "js2"), "--version"]) + suffix
+
+
 def check_size(entry, size):
     if entry.max_units and size > entry.max_units:
         raise Skip(f"measured up to {entry.max_units} units only (see the README)")
@@ -564,7 +605,7 @@ ENTRIES = [Haxeon(), Haxeon(one_shot=True), Haxeon("check"), Haxeon(self_hosted=
            Rust("check"), Java(), CSharp(), Dart("kernel"), Dart("exe"), Kotlin(), Swift("build"),
            TypeScript("tsc", "build"), TypeScript("tsc", "check"), TypeScript("tsc6", "build"),
            TypeScript("tsc6", "check"), Tsrs("build"), Tsrs("check"), Tsrs("build", fast=True), Tsrs("check", fast=True),
-           Blood("build"), Blood("check"), Zig("build"), Zig("check"), Nim("build"), Nim("check"), Porffor()]
+           Blood("build"), Blood("check"), Zig("build"), Zig("check"), Nim("build"), Nim("check"), Porffor(), Js2()]
 
 SCOPES = itertools.count()
 
@@ -1175,7 +1216,9 @@ EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeonDirect(vm=True), HaxeonLive(
               Incremental(Blood("build"), "a debug executable; only a no-op reuses the cache, of the whole program's LLVM IR"),
               ZigServer(),
               Incremental(Nim("build"), "a debug executable; the front end runs again, and unchanged C files keep their objects"),
-              Incremental(Porffor(), "a native executable; TypeScript types are stripped without type-checking, compiled to C, and unchanged C units keep their objects")]
+              Incremental(Porffor(), "a native executable; TypeScript types are stripped without type-checking, compiled to C, and unchanged C units keep their objects"),
+              Incremental(Js2(max_units=100), "a native executable; `--cache-dir` reuses the whole build on a no-op and unchanged functions/LLVM objects on edits (up to 100 units)",
+                          ["--cache-dir", ".js2-cache"])]
 # Compilers with no resident or incremental mode of their own; the edit mode reports them as n/a, with the reason.
 NO_EDIT_MODE = {"java": "javac has no incremental mode; Gradle's and Maven's are the build system's",
                 "kotlin": "kotlinc has no incremental mode; it is Gradle's and Maven's, through the build tools API"}

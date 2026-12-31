@@ -6,7 +6,7 @@ mode.
 
 ```sh
 ./benchmarks/compile-speed/run.py --mode incremental --sizes 1000   # warm rebuilds only, 5 runs per edit
-./benchmarks/compile-speed/install-toolchains.sh       # once: Go, .NET 9, Dart, Kotlin, Swift, TypeScript 7 and 6, tsrs, Blood, Zig, Nim, Porffor into .tools/
+./benchmarks/compile-speed/install-toolchains.sh       # once: Go, .NET 9, Dart, Kotlin, Swift, TypeScript 7 and 6, tsrs, Blood, Zig, Nim, Porffor, JS2 into .tools/
 scripts/haxeon dev aot                                 # once: the CLI and compile server built ahead of time, as users run them
 ./benchmarks/compile-speed/run.py                      # 100, 1000 and 3000 units, every installed toolchain, 3 runs each
 ./benchmarks/compile-speed/run.py --mode both          # the same, then the edit sessions
@@ -82,6 +82,7 @@ variant too: `nimsuggest`, which lsp-speed asks, reports a module's `method`s as
 | zig, zig-check | `zig build-exe src/main.zig` (Debug, the self-hosted x86_64 backend), with and without `-fno-emit-bin`; from a global cache holding only `compiler_rt`, as Go's holds the standard packages |
 | nim, nim-check | `nim c --mm:orc` (debug), which compiles the generated C with `gcc` on all cores; `nim check`: the front end only |
 | porffor | TypeScript ([Porffor](https://github.com/CanadaHonk/porffor)'s AOT JS/TS compiler) on the same TypeScript sources: `porf native -O0 src/main.ts -o out/app` (strips TS types without type-checking, emits split C units, compiles and links with `clang` or `cc`) |
+| js2 | TypeScript ([JS2](https://github.com/loopdive/js2)'s AOT JS/TS compiler) on the same TypeScript sources: `js2 --native -O0 --check-types src/main.ts -o out` (typed IR to linear-memory Wasm to LLVM IR, compiled and linked with `clang -O0`); cold builds up to 1,000 units (`NODE_OPTIONS=--max-old-space-size=12288`) |
 
 ### tsrs and Blood
 
@@ -219,6 +220,7 @@ sources.
 | zig | resident | the compiler kept running with incremental compilation (`zig build-exe -fincremental --listen=-`, what `zig build --watch -fincremental` runs), sent an `update` for each build over `std.zig.Client`'s protocol | the debug executable, patched in the compiler's cache. A `zig build-exe` without it would compile the whole program on every edit |
 | nim | incremental | `nim c` again, a new process, with `nimcache` kept | the linked debug executable; the front end runs over the whole program, and `gcc` compiles the C files that changed |
 | porffor | incremental | `porf native -O0` again (TypeScript via Porffor), a new process, with its C-unit cache (`$HOME/.cache/porffor/build`) kept with the project | the linked native executable; TypeScript types are stripped without type-checking, unchanged C units keep their object files, and only changed units recompile before linking |
+| js2 | incremental | `js2 --native -O0 --check-types --cache-dir .js2-cache` again (TypeScript via JS2), a new process, with `.js2-cache` kept (up to 100 units) | the linked native executable; a no-op reuses the cached build and edits reuse unchanged functions and LLVM objects while re-running whole-program IR lowering |
 
 Not measured, so the comparison stays like for like:
 
