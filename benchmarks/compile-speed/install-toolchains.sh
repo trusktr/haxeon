@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Installs competitor toolchains for compile-speed and cross-lang into .tools/ (git-ignored).
 # Each one is skipped when present. Pass names to install a
-# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena. Rust and Java come from the system. Nim compiles
-# through C, with the system's gcc; Porffor compiles through C, with clang or cc.
-# tsrs and blood have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
+# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena js2. Rust and Java come from the system. Nim compiles
+# through C, with the system's gcc; Porffor compiles through C, with clang or cc; JS2 builds native executables with clang (15 or newer).
+# tsrs, blood and js2 have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
 # --pins prints the pins as name=commit (or, for Zig, Nim, Porffor and Zena, name=version) lines, which the workflows key their caches by.
 set -euo pipefail
 
@@ -30,15 +30,20 @@ tsrs_commit=a65767fabed748f84e7293abfa4c853a02f560be
 blood_commit=3ceccbd2d0a57d43bf6d45a197fdc90d553eddf2
 blood_seed_sha256=ad7067b6cb3024abcdb5f7c6b1dd121839690b82f2645e1a1051a260145ca822
 blood_runtime_sha256=b46bfbc68f268cec4dd4fd26ea4fe9772cf435adc4cfe4d52c75d0a9ffe91ae0
+# loopdive/js2, main on 2026-12-29 (v0.73.0 + native -O0 clang skipping and LLVM object caching).
+js2_commit=3700aada43f34724751d073ecc9f934d692333c0
+js2_esbuild_version=0.25.12
+js2_typescript_version=5.9.3
+js2_wasm_opt_version=2.0.1
 if [[ ${1:-} == --pins ]]; then
-	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\nporffor=%s\nzena=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version" "$porffor_version" "$zena_version"
+	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\nporffor=%s\nzena=%s\njs2=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version" "$porffor_version" "$zena_version" "$js2_commit"
 	exit 0
 fi
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 mkdir -p "$tools"
-want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena}
+want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena js2}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -166,6 +171,36 @@ for name in $want; do
 		mkdir -p "$tools/zena"
 		tar -xzf "$tmp/zena.tar.gz" -C "$tools/zena"
 		echo "$zena_version" > "$tools/zena/COMMIT"
+		;;
+	js2)
+		pinned js2 "$js2_commit" && continue
+		command -v node >/dev/null || { echo "js2 needs Node 20 or newer" >&2; exit 1; }
+		command -v npm >/dev/null || { echo "js2 needs npm to bundle its CLI" >&2; exit 1; }
+		git init -q "$tmp/js2"
+		git -C "$tmp/js2" fetch -q --depth 1 https://github.com/loopdive/js2 "$js2_commit"
+		# Sparse checkout of compiler sources only, skipping Git LFS objects under plan/.
+		GIT_LFS_SKIP_SMUDGE=1 git -C "$tmp/js2" checkout -q FETCH_HEAD -- package.json scripts/build-standalone-cli.mjs src
+		# Install only the bundler's two dependencies into an isolated directory (skips dogfood devDependencies).
+		mkdir -p "$tmp/js2-deps"
+		npm install --silent --prefix "$tmp/js2-deps" --no-save --no-package-lock --ignore-scripts \
+			"esbuild@$js2_esbuild_version" "typescript@$js2_typescript_version"
+		ln -s "$tmp/js2-deps/node_modules" "$tmp/js2/node_modules"
+		rm -rf "$tools/js2"
+		mkdir -p "$tools/js2/bin"
+		(cd "$tmp/js2" && node scripts/build-standalone-cli.mjs --minify --outfile "$tools/js2/bin/js2")
+		chmod 0755 "$tools/js2/bin/js2"
+		printf '{"private":true,"type":"module"}\n' > "$tools/js2/package.json"
+		case "$(uname -s)-$(uname -m)" in
+		Linux-x86_64)  js2_wasm_opt=@wasm-opt/linux-x64 ;;
+		Linux-aarch64) js2_wasm_opt=@wasm-opt/linux-arm64 ;;
+		Darwin-arm64)  js2_wasm_opt=@wasm-opt/darwin-arm64 ;;
+		*)             js2_wasm_opt= ;;
+		esac
+		if [[ -n $js2_wasm_opt ]]; then
+			npm install --silent --prefix "$tools/js2" --no-save --no-package-lock --ignore-scripts \
+				"$js2_wasm_opt@$js2_wasm_opt_version"
+		fi
+		echo "$js2_commit" > "$tools/js2/COMMIT"
 		;;
 	*) echo "unknown toolchain: $name" >&2; exit 1 ;;
 	esac
