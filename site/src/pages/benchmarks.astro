@@ -72,6 +72,7 @@ const entryMeta: Record<string, EntryMeta> = {
   nim: { short: 'Nim', full: 'Nim', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'nim' },
   'nim-check': { short: 'Nim', full: 'Nim (check only)', checkOnly: true, tier: 'check', langKey: 'nim' },
   porffor: { short: 'TypeScript (Porffor)', full: 'TypeScript (Porffor)', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'porffor' },
+  js2: { short: 'TypeScript (JS2)', full: 'TypeScript (JS2)', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'js2' },
 };
 
 const metaOf = (entry: string): EntryMeta =>
@@ -135,6 +136,7 @@ const runtimeLangMap: Record<string, { label: string; langKey: string; headline:
   zig: { label: 'Zig', langKey: 'zig', headline: true, badge: 'ReleaseFast' },
   nim: { label: 'Nim', langKey: 'nim', headline: true, badge: 'ORC' },
   porffor: { label: 'TypeScript (Porffor)', langKey: 'porffor', headline: true, badge: 'AOT' },
+  js2: { label: 'TypeScript (JS2)', langKey: 'js2', headline: true, badge: 'AOT' },
   'haxeon-jit': { label: 'Haxeon', langKey: 'haxeon', headline: true, badge: 'JIT' },
   haxeon: { label: 'Haxeon (dev)', langKey: 'haxeon', headline: false, badge: 'dev JIT' },
   'haxe-hl': { label: 'Haxe', langKey: 'haxe', headline: true, badge: 'HL JIT' },
