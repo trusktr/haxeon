@@ -1,6 +1,6 @@
 # Cross-language benchmarks
 
-Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena and TypeScript (Porffor) on the same algorithms, like with like: release native
+Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena, TypeScript (Porffor) and TypeScript (JS2) on the same algorithms, like with like: release native
 executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT). A third
 group, WebAssembly, runs modules under Node: Haxeon's Wasm GC and wasm32 backends (`haxeon-wasm-gc`, `haxeon-wasm32`),
 Dart (`dart-wasm`, `dart compile wasm`), [Zena](https://github.com/elematic/zena) (`zena-wasm-gc`), Rust (`rust-wasm32`, `wasm32-wasip1`) and Zig (`zig-wasm32`,
@@ -14,8 +14,8 @@ Dart (`dart-wasm`, `dart compile wasm`), [Zena](https://github.com/elematic/zena
 ```
 
 The runner uses the toolchains in `.tools/`, then those on `PATH`, and skips a target whose toolchain is missing.
-`benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim blood porffor zena` installs eight of them there; Rust comes from the
-system, and so do the `gcc` Nim compiles with, the `clang`/`cc` Porffor compiles with, and the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04,
+`benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim blood porffor zena js2` installs nine of them there; Rust comes from the
+system, and so do the `gcc` Nim compiles with, the `clang`/`cc` Porffor and JS2 compile with, and the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04,
 `apt install clang llvm-18 clang-18`).
 
 ## WebAssembly
@@ -92,6 +92,7 @@ gh run download RUN_ID -n runtime-speed -D out/ci
 | `nim` | `nim c -d:release --mm:orc --passC:-O3`, stripped, compiled by the system's `gcc` |
 | `blood` | `blood build --release`: Blood's self-hosted compiler at a pinned commit, then LLVM 18's `llc -O2` and `clang` to link, stripped |
 | `porffor` | TypeScript ([Porffor](https://github.com/CanadaHonk/porffor)), `porf native -O3 -s`: Porffor's self-hosted JS/TS AOT compiler (pinned release) to C, compiled and linked by `clang` (or `cc`), stripped |
+| `js2` | TypeScript ([JS2](https://github.com/loopdive/js2)), `js2 --native -O3 --check-types --emulate node`: JS2's whole-program typed IR compiler (pinned commit) to linear-memory Wasm, optimized by `wasm-opt -O3`, lowered to LLVM IR and compiled/linked by `clang -O3`, stripped on Linux |
 
 ### JIT / VM vs. JIT / VM
 
@@ -137,6 +138,9 @@ programs use implicit nullability, including null children at tree leaves.
 - **`porffor` (TypeScript / Porffor) compiles JavaScript (`1.js`) ahead of time to C** and links a native binary with its own GC.
   `fasta` writes its 1,024-line `Uint8Array` buffer through `process.stdout.write` rather than `node:fs` (avoiding a
   `libuv` dependency), and `lru` uses JavaScript's insertion-ordered `Map` (as `lru/1.dart` uses `LinkedHashMap`).
+- **`js2` (TypeScript / JS2) compiles TypeScript (`1.ts`) ahead of time** through its whole-program typed IR and linear-memory
+  Wasm-to-LLVM pipeline (`clang -O3`) with its own GC. `fasta` writes its 1,024-line `Uint8Array` buffer through
+  `process.stdout.write`, and `lru` uses JavaScript's insertion-ordered `Map` (as `lru/1.dart` uses `LinkedHashMap`).
 
 ### Startup, size and build time
 
@@ -148,7 +152,7 @@ programs use implicit nullability, including null children at tree leaves.
 - **Peak RSS** is the runtime's memory floor, from separate runs under `time`. Readings cannot go below about 1.1 MiB,
   the memory of `time` itself.
 - **Executable** is the program file as the toolchain's release build leaves it. Haxeon and Haxe HL/C leave
-  symbols or debug information inside it; Go, Rust, Zig, Nim, Blood and TypeScript (Porffor) strip it; .NET writes them to a separate file, which is not counted.
+  symbols or debug information inside it; Go, Rust, Zig, Nim, Blood, TypeScript (Porffor) and TypeScript (JS2) strip it; .NET writes them to a separate file, which is not counted.
 - **Shipped** adds everything beside the executable, such as shared libraries, without separate debug information. For a
   JIT or VM the program is its bytecode (`.hl`, `.dll` or `.dill`), .NET ships its configuration and launcher with it,
   and **Runtime** is what must be installed to run it: `hl`; `dotnet` with its host resolver and

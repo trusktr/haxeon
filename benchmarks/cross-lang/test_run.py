@@ -70,7 +70,7 @@ class RunnerTest(unittest.TestCase):
 
     def test_targets(self):
         self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim",
-                                     "blood", "porffor", "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
+                                     "blood", "porffor", "js2", "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
                                      "haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "zena-wasm-gc",
                                      "rust-wasm32", "zig-wasm32"])
         self.assertEqual(set(run.TITLES), set(run.LANGS))
@@ -78,7 +78,7 @@ class RunnerTest(unittest.TestCase):
             for spec in run.PROBLEMS.values():
                 self.assertTrue(run.source_name(lang, spec).endswith(
                     {"h": ".hx", "c": ".cs", "d": ".dart", "g": ".go", "r": ".rs", "b": ".blood",
-                     "z": ".zig", "n": ".nim", "p": ".js"}[lang[0]] if lang != "zena-wasm-gc" else ".zena"),
+                     "z": ".zig", "n": ".nim", "p": ".js", "j": ".ts"}[lang[0]] if lang != "zena-wasm-gc" else ".zena"),
                     lang)
         with self.assertRaises(ValueError):
             run.build("cobol", "nbody", run.PROBLEMS["nbody"], Path("."))
@@ -292,6 +292,27 @@ class RunnerTest(unittest.TestCase):
         with self.assertRaisesRegex(run.Skip, "clang or cc"):
             attempt(which=lambda name: None)
 
+    def test_js2_build(self):
+        def execute(cmd, cwd, env=None):
+            out_dir = str(cwd / "bin")
+            self.assertEqual(cmd, ["js2", "--native", "-O3", "-q", "--no-performance-report",
+                                   "--check-types", "--emulate", "node", "app.ts", "-o", out_dir])
+            (cwd / "bin" / f"app{run.EXE}").write_bytes(b"exe")
+
+        def attempt(js2="js2", which=lambda name: name):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(run, "find", return_value=js2), \
+                    patch.object(run.shutil, "which", side_effect=which), patch.object(run, "sh", side_effect=execute):
+                cmd, _ = run.build("js2", "nbody", run.PROBLEMS["nbody"], Path(tmp))
+                self.assertEqual(cmd, [str(Path(tmp) / "bin" / f"app{run.EXE}")])
+                return run.sizes("js2", cmd)
+        self.assertEqual(attempt(), dict(exe_bytes=3, shipped_bytes=3))
+        with self.assertRaisesRegex(run.Skip, "not installed"):
+            attempt(js2=None)
+        with self.assertRaisesRegex(run.Skip, "node"):
+            attempt(which=lambda name: None if name == "node" else name)
+        with self.assertRaisesRegex(run.Skip, "clang"):
+            attempt(which=lambda name: name if name == "node" else None)
+
     def test_sizes(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -408,8 +429,8 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(self.data(run.LANGS))
         self.assertEqual(status, 0)
         self.assertIn("### AOT vs. AOT (Release)\n\n"
-                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust | Zig | Nim | Blood | TypeScript (Porffor) |\n"
-                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
+                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust | Zig | Nim | Blood | TypeScript (Porffor) | TypeScript (JS2) |\n"
+                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
                       "| binarytrees | 1000.00 (1.00×) |", text)
         self.assertIn("### JIT / VM vs. JIT / VM\n\n"
                       "| Problem | Haxeon JIT | Haxeon JIT (dev) | Haxe/HL JIT | C# JIT | Dart JIT |\n"
@@ -422,7 +443,7 @@ class ReportTest(unittest.TestCase):
         _, text = self.render(data)
         self.assertIn("| lru | 2000.00 (1.00×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | "
                       "1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | "
-                      "1000.00 (0.50×) |", text)
+                      "1000.00 (0.50×) | 1000.00 (0.50×) |", text)
         self.assertIn("| 6000.00 (1.50×) |", text)
 
     def test_requested_targets_only(self):
@@ -484,11 +505,11 @@ class ReportTest(unittest.TestCase):
         self.assertEqual({lang for lang in run.LANGS if run.is_haxeon_target(lang)}, expected)
         for lang in expected:
             self.assertTrue(run.is_haxeon_target("base-" + lang))
-        for peer in ("haxe-hlc", "haxe-hl", "zig", "nim", "blood", "porffor", "zig-wasm32"):
+        for peer in ("haxe-hlc", "haxe-hl", "zig", "nim", "blood", "porffor", "js2", "zig-wasm32"):
             self.assertFalse(run.is_haxeon_target(peer))
 
     def test_allow_skip_optional_peers_pass(self):
-        skipped_peers = {"zig", "zig-wasm32", "nim", "blood", "porffor"}
+        skipped_peers = {"zig", "zig-wasm32", "nim", "blood", "porffor", "js2"}
         problems = [run.STARTUP, *(p for p in run.PROBLEMS if p != run.STARTUP)]
         data = self.data([], langs=run.LANGS, problems=problems, startup_runs=1)
         all_rows = self.rows(run.LANGS, 1) + [
@@ -510,7 +531,8 @@ class ReportTest(unittest.TestCase):
         self.assertIn("| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust |\n", text)
         self.assertIn("| Problem | Haxeon Wasm GC | Haxeon Wasm32 | Dart Wasm GC | Zena Wasm GC | Rust Wasm32 |\n", text)
         self.assertNotIn("TypeScript (Porffor)", text)
-        self.assertIn("Skipped optional targets: `zig`, `nim`, `blood`, `porffor`, `zig-wasm32`.", text)
+        self.assertNotIn("TypeScript (JS2)", text)
+        self.assertIn("Skipped optional targets: `zig`, `nim`, `blood`, `porffor`, `js2`, `zig-wasm32`.", text)
         # A peer skipped on just one problem renders a dash instead of crashing.
         for row in data["results"]:
             if row["problem"] == "nbody" and row["lang"] == "rust":
